@@ -88,6 +88,9 @@ def run():
     if not test and (now.weekday() > 4 or now > plan[-1] + timedelta(minutes=10)):
         print("非盤中時段，結束")
         return
+    if not manual and board.is_closed(now.date(), main.get_json):
+        print("今日休市，結束")
+        return
     main.BUDGET = 20 * 60
     cache, _ = main.update_cache()
     today = datetime.now(main.TZ)
@@ -137,7 +140,16 @@ def run():
         except Exception as e:
             print("本次更新失敗：", repr(e), flush=True)
         if not ok and datetime.now(main.TZ) >= plan[0] + timedelta(minutes=30):
-            print("09:30 後仍無今日行情（可能休市），結束")
+            quotes = fetch_mis(session, channels)
+            if len(quotes) < len(channels) * 0.5:
+                print("即時行情連不上，未更新")
+                return
+            print("09:30 後仍無今日行情，視為臨時休市")
+            last = max(k for k in base if k < P)
+            data = board.build(base, prev_q, board.day_quotes(main.get_json, time.sleep, last),
+                               industry, sub, closed=True)
+            data["time"], data["cards"] = "休市", board.index_cards(board.get_text, main.get_json)
+            publish(data)
             return
 
 if __name__ == "__main__":

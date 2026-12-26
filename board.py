@@ -1,6 +1,6 @@
 """台股戰情室(收盤版)。名單與距離指標用前一交易日收盤計算，行情用最新交易日。"""
 import csv, json, math, os, re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 import requests
 
@@ -61,24 +61,39 @@ def limits(prev):
 def week(d):
     return date.fromisoformat(d).isocalendar()[:2]
 
-def build(cache, today_q, prev_q, industry, sub):
+def is_closed(day, get_json):
+    """週末，或證交所行事曆列為休市的日期(臨時颱風假不在行事曆內)。"""
+    if day.weekday() > 4:
+        return True
+    roc = f"{day.year - 1911}{day:%m%d}"
+    try:
+        rows = get_json("https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule", {})
+    except Exception as e:
+        print("休市行事曆抓取失敗，視為交易日：", e)
+        return False
+    return any(str(r.get("Date")) == roc and not any(k in str(r.get("Name")) for k in ("開始交易", "最後交易"))
+               for r in rows)
+
+def build(cache, today_q, prev_q, industry, sub, closed=False):
+    """closed=True(休市日)：名單與指標改用最新一個交易日收盤計算。"""
     days = sorted(k for k, v in cache.items() if v)
     T, P = days[-1], days[-2]
-    hist = days[:-1]                                  # 前一交易日(含)以前
+    hist = days if closed else days[:-1]              # 名單基準日(含)以前
+    B, base_q = hist[-1], today_q if closed else prev_q
     weeks = {}
     for k in hist:
         weeks.setdefault(week(k), []).append(k)
     weeks = [weeks[w] for w in sorted(weeks)][-20:]
     last_week = max((k for k in days if week(k) < week(T)), default=None)
     value = lambda q, k: {c: cache[k][c] * q[c][1] for c in cache[k] if c in q}
-    vp = value(prev_q, P)
+    vp = value(base_q, B)
     rank = lambda v: {c: i + 1 for i, c in enumerate(sorted(v, key=v.get, reverse=True))}
     rp = rank(vp)
     rows = []
     for c in sorted(rp, key=rp.get)[:TOP]:
-        if c not in cache[T] or c not in today_q:
+        if c not in cache[T] or c not in cache[P] or c not in today_q:
             continue
-        price = cache[P][c]
+        price = cache[B][c]
         du = upper([cache[k].get(c) for k in hist])
         wk = []
         for w in weeks:
@@ -93,11 +108,12 @@ def build(cache, today_q, prev_q, industry, sub):
             continue
         now, vol, mkt = cache[T][c], today_q[c][1], today_q[c][2]
         base = cache[last_week].get(c) if last_week else None
-        chgp = 100 * (now / price - 1)
+        last = cache[P][c]
+        chgp = 100 * (now / last - 1)
         wp = 100 * (now / base - 1) if base else None
-        pv = prev_q[c][1]
+        pv = prev_q[c][1] if c in prev_q else 0
         rows.append(dict(
-            name=today_q[c][0], code=c, price=now, chg=round(now - price, 2), chgp=round(chgp, 2),
+            name=today_q[c][0], code=c, price=now, chg=round(now - last, 2), chgp=round(chgp, 2),
             wp=None if wp is None else round(wp, 2), p4=None if wp is None else round(wp - chgp, 2),
             vol=round(vol / 1000), vr=round(vol / pv, 2) if pv else None,
             ind=f"{mkt}-{industry.get(c, '')}", sub=sub.get(c, ""), prank=rp[c],
@@ -121,7 +137,7 @@ def build(cache, today_q, prev_q, industry, sub):
         market[m] = s
         sector[m] = sorted(((n, round(sum(v) / len(v), 2)) for n, v in by.items() if len(v) >= 3),
                            key=lambda x: -x[1])[:5]
-    return dict(date=T, prev=P, rows=rows, market=market, sector=sector)
+    return dict(date=T, prev=B, rows=rows, market=market, sector=sector)
 
 def industries(get_json):
     out = {}
@@ -196,6 +212,7 @@ def index_cards(get_text, get_json):
 
 PAGE = """<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>台股戰情室</title>
 <style>
@@ -211,11 +228,12 @@ th,td{padding:5px 8px;border-bottom:1px solid #1d3358;text-align:right}th{cursor
 td:nth-child(1),td:nth-child(10),td:nth-child(11),th:nth-child(1),th:nth-child(10),th:nth-child(11){text-align:left}
 tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99400;color:#fff}.star{cursor:pointer}.y{color:#ffd21f}
 </style></head><body>
-<h1>台股戰情室</h1><p id="meta"></p><div class="g" id="cards"></div>
+<h1>台股戰情室</h1>
+<p id="meta"></p><div class="g" id="cards"></div>
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
-<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br><span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。
+<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br><span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；休市日 00:10 起改以最新交易日為基準。
 指數卡片取自Yahoo奇摩股市；前四日＝周漲幅－今日漲幅；類股漲幅為成分股簡單平均。價格未做除權息還原。
 資料來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣期貨交易所。非投資建議。</small></p>
 <script>
@@ -245,11 +263,12 @@ function draw(){const q=$("q").value.trim();
 document.addEventListener("click",e=>{const t=e.target,d=t.dataset;
  if(d.k){dir=key==d.k?-dir:1;key=d.k}else if(d.f){on.has(d.f)?on.delete(d.f):on.add(d.f);t.classList.toggle("on")}
  else if(d.c){fav.has(d.c)?fav.delete(d.c):fav.add(d.c);try{localStorage.setItem("fav",JSON.stringify([...fav]))}catch(x){}}else return;draw()});
-$("q").addEventListener("input",draw); header(); draw();
-const closed=D.date;              // 收盤版日期；只套用比它新的盤中資料
+$("q").addEventListener("input",draw);
+header(); draw();
+const closed=D.date, basis=D.prev;   // 只套用比網頁內建資料新的內容
 async function poll(){
  try{const r=await fetch(`https://api.github.com/repos/${REPO}/contents/live.json?ref=live&t=${Date.now()}`,{headers:{Accept:"application/vnd.github.raw+json"},cache:"no-store"});
-  if(r.ok){const L=await r.json();if(L.date>closed){D=L;header();draw()}}}catch(e){}}
+  if(r.ok){const L=await r.json();if(L.date>closed||(L.date===closed&&L.prev>basis)){D=L;header();draw()}}}catch(e){}}
 poll(); setInterval(poll,90000);
 </script></body></html>
 """
@@ -259,13 +278,15 @@ def get_text(url):
     r.raise_for_status()
     return r.text
 
-def render(cache, get_json, sleep, now):
+def render(cache, get_json, sleep, now, closed=None):
+    if closed is None:
+        closed = is_closed(datetime.now(timezone(timedelta(hours=8))).date(), get_json)
     days = sorted(k for k, v in cache.items() if v)
     if len({week(k) for k in days[:-1]}) < 20 or len(days) < 62:
         print("歷史資料不足20週，看板頁暫不產生")
         return
     data = build(cache, day_quotes(get_json, sleep, days[-1]), day_quotes(get_json, sleep, days[-2]),
-                 industries(get_json), sub_industries())
+                 industries(get_json), sub_industries(), closed)
     data["cards"] = index_cards(get_text, get_json)
     os.makedirs("site", exist_ok=True)
     with open("site/index.html", "w", encoding="utf-8") as f:
