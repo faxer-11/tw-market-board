@@ -1,4 +1,4 @@
-"""第四頁：台股戰情室(收盤版)。名單與距離指標用前一交易日收盤計算，行情用最新交易日。"""
+"""台股戰情室(收盤版)。名單與距離指標用前一交易日收盤計算，行情用最新交易日。"""
 import csv, json, math, os, re
 from datetime import date
 from urllib.parse import quote
@@ -205,7 +205,6 @@ th,td{padding:5px 8px;border-bottom:1px solid #1d3358;text-align:right}th{cursor
 td:nth-child(1),td:nth-child(10),td:nth-child(11),th:nth-child(1),th:nth-child(10),th:nth-child(11){text-align:left}
 tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99400;color:#fff}.star{cursor:pointer}
 </style></head><body>
-<p><a href="index.html">四線結構</a><a href="breadth.html">站上均線比例</a><a href="trend.html">多空排列</a></p>
 <h1>台股戰情室（收盤版）</h1><p id="meta"></p><div class="g" id="cards"></div>
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
@@ -254,5 +253,5 @@ def render(cache, get_json, sleep, now):
                  industries(get_json), sub_industries())
     data["cards"] = index_cards(get_text, get_json)
     os.makedirs("site", exist_ok=True)
-    with open("site/board.html", "w", encoding="utf-8") as f:
+    with open("site/index.html", "w", encoding="utf-8") as f:
         f.write(PAGE.replace("__NOW__", now).replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")))
