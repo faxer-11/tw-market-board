@@ -1,6 +1,7 @@
 name: daily-update
 on:
   schedule:
+    - cron: "10 16 * * *"     # 台灣時間每天 00:10(休市日更新名單)
     - cron: "0 8 * * 1-5"     # 台灣時間 16:00
     - cron: "30 10 * * 1-5"   # 18:30 再跑一次補漏
   workflow_dispatch:
