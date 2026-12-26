@@ -74,6 +74,12 @@ def is_closed(day, get_json):
     return any(str(r.get("Date")) == roc and not any(k in str(r.get("Name")) for k in ("開始交易", "最後交易"))
                for r in rows)
 
+def closed_mode(now, get_json):
+    """今天休市；或已過14:00且明天休市 → 改以最新交易日收盤為基準。"""
+    if is_closed(now.date(), get_json):
+        return True
+    return now.hour >= 14 and is_closed(now.date() + timedelta(1), get_json)
+
 def build(cache, today_q, prev_q, industry, sub, closed=False):
     """closed=True(休市日)：名單與指標改用最新一個交易日收盤計算。"""
     days = sorted(k for k, v in cache.items() if v)
@@ -233,7 +239,7 @@ tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
-<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br><span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；休市日 00:10 起改以最新交易日為基準。
+<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br><span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；遇休市日，於前一日 14:00 起改以最新交易日為基準。
 指數卡片取自Yahoo奇摩股市；前四日＝周漲幅－今日漲幅；類股漲幅為成分股簡單平均。價格未做除權息還原。
 資料來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣期貨交易所。非投資建議。</small></p>
 <script>
@@ -280,7 +286,7 @@ def get_text(url):
 
 def render(cache, get_json, sleep, now, closed=None):
     if closed is None:
-        closed = is_closed(datetime.now(timezone(timedelta(hours=8))).date(), get_json)
+        closed = closed_mode(datetime.now(timezone(timedelta(hours=8))), get_json)
     days = sorted(k for k, v in cache.items() if v)
     if len({week(k) for k in days[:-1]}) < 20 or len(days) < 62:
         print("歷史資料不足20週，看板頁暫不產生")

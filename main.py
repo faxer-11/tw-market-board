@@ -64,7 +64,7 @@ def update_cache():
         with gzip.open(CACHE, "rt", encoding="utf-8") as f:
             cache = json.load(f)
     now = datetime.now(TZ)
-    d = now.date() if now.hour >= 15 else now.date() - timedelta(1)
+    d = now.date() if now.hour >= 14 else now.date() - timedelta(1)
     today, have, partial = now.date(), 0, []
     start = time.monotonic()
     try:
