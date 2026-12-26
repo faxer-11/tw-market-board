@@ -135,16 +135,22 @@ def industries(get_json):
             print("產業別抓取失敗：", e)
     return out
 
-def sub_industries(path="sub_industry.csv"):
-    """選用：自備『代碼,細產業』對照表。"""
-    if not os.path.exists(path):
-        return {}
-    for enc in ("utf-8-sig", "cp950"):
-        try:
-            with open(path, encoding=enc, newline="") as f:
-                return {r[0].strip(): r[1].strip() for r in csv.reader(f) if len(r) >= 2}
-        except UnicodeDecodeError:
-            pass
+def sub_industries(paths=("細產業分類.csv", "sub_industry.csv")):
+    """讀取『代碼,商品,產業細分類』對照表。"""
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        for enc in ("utf-8-sig", "cp950"):
+            try:
+                with open(path, encoding=enc, newline="") as f:
+                    rows = list(csv.reader(f))
+            except UnicodeDecodeError:
+                continue
+            head = [x.strip() for x in rows[0]]
+            col = head.index("產業細分類") if "產業細分類" in head else len(head) - 1
+            return {r[0].strip(): r[col].strip() for r in rows
+                    if len(r) > col and r[0].strip().isdigit() and r[col].strip()}
+    print("找不到細產業對照表")
     return {}
 
 SYMBOLS = (("台指期近一 (WTX&)", "WTX&"), ("加權指數 (^TWII)", "^TWII"), ("櫃買指數 (^TWOII)", "^TWOII"))
@@ -191,7 +197,7 @@ def index_cards(get_text, get_json):
 PAGE = """<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>台股戰情室（收盤版）</title>
+<title>台股戰情室</title>
 <style>
 body{font-family:system-ui,"Noto Sans TC",sans-serif;background:#07132b;color:#e6ecf7;margin:0;padding:14px;font-size:14px}
 a{color:#7cc4ff;margin-right:14px}h1{font-size:1.25rem;margin:10px 0}
@@ -205,7 +211,7 @@ th,td{padding:5px 8px;border-bottom:1px solid #1d3358;text-align:right}th{cursor
 td:nth-child(1),td:nth-child(10),td:nth-child(11),th:nth-child(1),th:nth-child(10),th:nth-child(11){text-align:left}
 tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99400;color:#fff}.star{cursor:pointer}.y{color:#ffd21f}
 </style></head><body>
-<h1>台股戰情室（收盤版）</h1><p id="meta"></p><div class="g" id="cards"></div>
+<h1>台股戰情室</h1><p id="meta"></p><div class="g" id="cards"></div>
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
@@ -213,17 +219,20 @@ tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99
 指數卡片取自Yahoo奇摩股市；前四日＝周漲幅－今日漲幅；類股漲幅為成分股簡單平均。價格未做除權息還原。
 資料來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣期貨交易所。非投資建議。</small></p>
 <script>
-const D=__DATA__, $=id=>document.getElementById(id);
+let D=__DATA__; const REPO="__REPO__", $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const cls=v=>v>0?"u":v<0?"d":"", sg=v=>v==null?"-":(v>0?"+":"")+v.toFixed(2), fm=v=>v==null?"-":v.toLocaleString();
-$("meta").textContent=`行情日 ${D.date}｜名單基準日 ${D.prev}｜符合 ${D.rows.length} 檔｜網頁產生 __NOW__`;
+
 function spark(a){if(a.length<2)return"";const lo=Math.min(...a),hi=Math.max(...a)||1;
  return `<svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline fill="none" stroke="${a.at(-1)>=a[0]?"#ff5b5b":"#3fdc84"}" stroke-width="1" points="${a.map((v,i)=>`${100*i/(a.length-1)},${38-36*(v-lo)/(hi-lo||1)}`).join(" ")}"/></svg>`}
+function header(){
+$("meta").textContent=`行情日 ${D.date}${D.time?" 盤中 "+D.time:" 收盤"}｜名單基準日 ${D.prev}｜符合 ${D.rows.length} 檔｜網頁產生 __NOW__`;
 let h=D.cards.map(c=>`<div class="card">${esc(c.name)} <small>${esc(c.d)}</small><br><b class="${cls(c.chg)}">${fm(c.v)}</b> <span class="${cls(c.chg)}">${sg(c.chg)} (${sg(c.chgp)}%)</span>${spark(c.line)}<br><small>${esc(c.note)}</small></div>`).join("");
 h+=`<div class="card">市場概況－漲跌家數`+[["市","上市"],["櫃","上櫃"]].map(([k,n])=>{const s=D.market[k],t=s.up+s.down+s.flat||1;
  return `<p>${n}　<span class="u">漲 ${s.up}（漲停 ${s.lu}）</span>　平 ${s.flat}　<span class="d">跌 ${s.down}（跌停 ${s.ld}）</span><span class="bar"><i style="width:${100*s.up/t}%;background:#ff4d4f"></i><i style="width:${100*s.flat/t}%;background:#667"></i><i style="width:${100*s.down/t}%;background:#2fbf71"></i></span></p>`}).join("")+`</div>`;
 h+=`<div class="card">前五大漲幅類股<div style="display:flex;gap:18px">`+[["市","上市"],["櫃","上櫃"]].map(([k,n])=>`<div style="flex:1"><p>${n}</p>${D.sector[k].map(([s,v])=>`<div style="display:flex;justify-content:space-between"><span>${esc(s)}</span><span class="${cls(v)}">${sg(v)}%</span></div>`).join("")}</div>`).join("")+`</div></div>`;
 $("cards").innerHTML=h;
+}
 const COL=[["name","商品"],["code","代碼"],["price","成交"],["chg","漲跌"],["chgp","漲幅%"],["wp","周漲幅%"],["p4","前四日%"],["vol","成交量(張)"],["vr","昨量比"],["ind","類股"],["sub","細產業"],["prank","成交值排名"],["dd","距日上軌%"],["dw","距周上軌%"],["dh","距60日高%"]];
 const MIN={chgp:3,vol:3000,vr:0.5}, on=new Set(); let key="prank",dir=1,fav=new Set();
 try{fav=new Set(JSON.parse(localStorage.getItem("fav")||"[]"))}catch(e){}
@@ -236,7 +245,12 @@ function draw(){const q=$("q").value.trim();
 document.addEventListener("click",e=>{const t=e.target,d=t.dataset;
  if(d.k){dir=key==d.k?-dir:1;key=d.k}else if(d.f){on.has(d.f)?on.delete(d.f):on.add(d.f);t.classList.toggle("on")}
  else if(d.c){fav.has(d.c)?fav.delete(d.c):fav.add(d.c);try{localStorage.setItem("fav",JSON.stringify([...fav]))}catch(x){}}else return;draw()});
-$("q").addEventListener("input",draw); draw();
+$("q").addEventListener("input",draw); header(); draw();
+const closed=D.date;              // 收盤版日期；只套用比它新的盤中資料
+async function poll(){
+ try{const r=await fetch(`https://api.github.com/repos/${REPO}/contents/live.json?ref=live&t=${Date.now()}`,{headers:{Accept:"application/vnd.github.raw+json"},cache:"no-store"});
+  if(r.ok){const L=await r.json();if(L.date>closed){D=L;header();draw()}}}catch(e){}}
+poll(); setInterval(poll,90000);
 </script></body></html>
 """
 
@@ -255,4 +269,4 @@ def render(cache, get_json, sleep, now):
     data["cards"] = index_cards(get_text, get_json)
     os.makedirs("site", exist_ok=True)
     with open("site/index.html", "w", encoding="utf-8") as f:
-        f.write(PAGE.replace("__NOW__", now).replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")))
+        f.write(PAGE.replace("__NOW__", now).replace("__REPO__", os.environ.get("GITHUB_REPOSITORY", "faxer-11/tw-market-board")).replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")))
