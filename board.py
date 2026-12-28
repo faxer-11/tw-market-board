@@ -244,7 +244,7 @@ tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
-<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br>即時排名＝最新價×成交量，在全部上市櫃股票中排名。<span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；遇休市日，於前一日 14:00 起改以最新交易日為基準。
+<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br>即時排名＝最新價×成交量，在全部上市櫃股票中排名；名次比成交值排名靠前時以黃底標示。<span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；遇休市日，於前一日 14:00 起改以最新交易日為基準。
 指數卡片取自Yahoo奇摩股市；月漲幅＝近20個交易日漲幅，季漲幅＝近60個交易日漲幅；類股漲幅為成分股簡單平均。價格未做除權息還原。
 資料來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣期貨交易所。非投資建議。</small></p>
 <script>
@@ -270,7 +270,7 @@ function draw(){const q=$("q").value.trim();
  const rows=D.rows.filter(r=>[...on].every(f=>r[f]>MIN[f])&&(!q||r.code.includes(q)||r.name.includes(q)))
   .sort((a,b)=>dir*(typeof a[key]=="string"?a[key].localeCompare(b[key],"zh-Hant"):(a[key]??(key=="rrank"?1e9:-1e9))-(b[key]??(key=="rrank"?1e9:-1e9))));
  $("h").innerHTML=COL.map(([k,n])=>`<th data-k="${k}">${n}${k==key?(dir>0?" ▲":" ▼"):""}</th>`).join("");
- $("b").innerHTML=rows.map(r=>`<tr class="${fav.has(r.code)?"fav":""}"><td><span class="star${hit(r)?" y":""}" data-c="${r.code}">${hit(r)||fav.has(r.code)?"★":"☆"}</span> ${esc(r.name)}</td><td>${r.code}</td><td>${fm(r.price)}</td><td class="${cls(r.chg)}">${sg(r.chg)}</td><td class="${r.chgp>3?"hot":cls(r.chgp)}">${sg(r.chgp)}</td><td class="${cls(r.wp)}">${sg(r.wp)}</td><td class="${cls(r.mp)}">${sg(r.mp)}</td><td class="${cls(r.qp)}">${sg(r.qp)}</td><td>${fm(r.vol)}</td><td class="${r.vr>=2?"vr":""}">${r.vr??"-"}</td><td>${esc(r.ind)}</td><td>${esc(r.sub)}</td><td>${r.rrank??"-"}</td><td>${r.prank}</td><td>${r.dd.toFixed(1)}</td><td>${r.dw.toFixed(1)}</td><td>${r.dh.toFixed(1)}</td></tr>`).join("")||`<tr><td colspan="17">沒有符合條件的股票</td></tr>`}
+ $("b").innerHTML=rows.map(r=>`<tr class="${fav.has(r.code)?"fav":""}"><td><span class="star${hit(r)?" y":""}" data-c="${r.code}">${hit(r)||fav.has(r.code)?"★":"☆"}</span> ${esc(r.name)}</td><td>${r.code}</td><td>${fm(r.price)}</td><td class="${cls(r.chg)}">${sg(r.chg)}</td><td class="${r.chgp>3?"hot":cls(r.chgp)}">${sg(r.chgp)}</td><td class="${cls(r.wp)}">${sg(r.wp)}</td><td class="${cls(r.mp)}">${sg(r.mp)}</td><td class="${cls(r.qp)}">${sg(r.qp)}</td><td>${fm(r.vol)}</td><td class="${r.vr>=2?"vr":""}">${r.vr??"-"}</td><td>${esc(r.ind)}</td><td>${esc(r.sub)}</td><td class="${r.rrank!=null&&r.rrank<r.prank?"vr":""}">${r.rrank??"-"}</td><td>${r.prank}</td><td>${r.dd.toFixed(1)}</td><td>${r.dw.toFixed(1)}</td><td>${r.dh.toFixed(1)}</td></tr>`).join("")||`<tr><td colspan="17">沒有符合條件的股票</td></tr>`}
 document.addEventListener("click",e=>{const t=e.target,d=t.dataset;
  if(d.k){dir=key==d.k?-dir:1;key=d.k}else if(d.f){on.has(d.f)?on.delete(d.f):on.add(d.f);t.classList.toggle("on")}
  else if(d.c){fav.has(d.c)?fav.delete(d.c):fav.add(d.c);try{localStorage.setItem("fav",JSON.stringify([...fav]))}catch(x){}}else return;draw()});
