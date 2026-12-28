@@ -238,7 +238,7 @@ td:nth-child(1),td:nth-child(11),td:nth-child(12),th:nth-child(1),th:nth-child(1
 tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99400;color:#fff}.star{cursor:pointer}.y{color:#ffd21f}
 </style></head><body>
 <h1>台股戰情室</h1>
-<p id="meta"></p><div class="g" id="cards"></div>
+<p id="meta"></p><p><button id="ref">手動更新</button> <small id="st"></small></p><div class="g" id="cards"></div>
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
@@ -275,9 +275,19 @@ document.addEventListener("click",e=>{const t=e.target,d=t.dataset;
 $("q").addEventListener("input",draw);
 header(); draw();
 const closed=D.date, basis=D.prev;   // 只套用比網頁內建資料新的內容
-async function poll(){
- try{const r=await fetch(`https://api.github.com/repos/${REPO}/contents/live.json?ref=live&t=${Date.now()}`,{headers:{Accept:"application/vnd.github.raw+json"},cache:"no-store"});
-  if(r.ok){const L=await r.json();if(L.date>closed||(L.date===closed&&L.prev>basis)){D=L;header();draw()}}}catch(e){}}
+async function poll(manual){
+ const say=m=>{if(manual)$("st").textContent=m};
+ try{let r=await fetch(`https://api.github.com/repos/${REPO}/contents/live.json?ref=live&t=${Date.now()}`,{headers:{Accept:"application/vnd.github.raw+json"},cache:"no-store"});
+  if(r.status==403||r.status==429)          // GitHub API 查詢上限(每小時60次)：改讀備用網址(最多慢約5分鐘)
+   r=await fetch(`https://raw.githubusercontent.com/${REPO}/live/live.json?t=${Date.now()}`,{cache:"no-store"});
+  if(r.status==404)return say("目前沒有盤中資料");
+  if(!r.ok)return say("更新失敗("+r.status+")");
+  const L=await r.json();
+  if(!(L.date>closed||(L.date===closed&&L.prev>basis)))return say("頁面已是收盤資料，沒有更新的盤中資料");
+  const same=L.date===D.date&&L.time===D.time;D=L;header();draw();
+  say(same?`已是最新資料（${L.time}）`:`已更新至 ${L.time}`)
+ }catch(e){say("連線失敗，請檢查網路")}}
+$("ref").addEventListener("click",async()=>{const b=$("ref");b.disabled=true;$("st").textContent="更新中…";await poll(true);setTimeout(()=>b.disabled=false,10000)});
 poll(); setInterval(poll,90000);
 </script></body></html>
 """

@@ -14,23 +14,43 @@ def slots(day):
         t += timedelta(minutes=5 if t < at(10, 0) else 10)
     return out
 
-def fetch_mis(session, channels):
-    """分批抓基本市況報導網站的即時行情。"""
-    out = {}
-    for i in range(0, len(channels), 100):
-        for attempt in range(3):
-            try:
-                r = session.get(MIS + "/api/getStockInfo.jsp", timeout=20,
-                                params={"ex_ch": "|".join(channels[i:i+100]), "json": "1", "delay": "0"})
-                r.raise_for_status()
-                for x in r.json().get("msgArray", []):
-                    out[x["c"]] = x
+TOP_FETCH = 600     # channels 依前日成交值排序；前 600 檔每輪優先抓
+
+def fetch_mis(session, channels, memo=None, budget=150):
+    """分批抓即時行情。先抓成交值大的，失敗稍後補抓；仍抓不到的沿用上一次的報價。"""
+    memo = {} if memo is None else memo
+    quotes, done = memo.setdefault("quotes", {}), memo.setdefault("done", {})
+    batches = [tuple(channels[i:i+100]) for i in range(0, len(channels), 100)]
+    first = batches[:TOP_FETCH // 100]
+    rest = sorted(batches[len(first):], key=lambda b: done.get(b, 0))     # 最久沒更新的先抓
+    end, got, left = time.monotonic() + budget, 0, 0
+    for group in (first, rest):
+        pending = group
+        for attempt in range(4):
+            failed = []
+            for batch in pending:
+                if time.monotonic() > end:
+                    failed.append(batch)
+                    continue
+                try:
+                    r = session.get(MIS + "/api/getStockInfo.jsp", timeout=8,
+                                    params={"ex_ch": "|".join(batch), "json": "1", "delay": "0"})
+                    r.raise_for_status()
+                    for x in r.json().get("msgArray", []):
+                        quotes[x["c"]] = x
+                        got += 1
+                    done[batch] = time.monotonic()
+                except (requests.RequestException, ValueError, KeyError) as e:
+                    print("MIS retry", type(e).__name__, flush=True)
+                    failed.append(batch)
+                time.sleep(2.5)
+            pending = failed
+            if not pending:
                 break
-            except (requests.RequestException, ValueError, KeyError) as e:
-                print("MIS retry", e, flush=True)
-                time.sleep(10)
-        time.sleep(2.5)
-    return out
+        left += len(pending)
+    memo["got"] = got
+    print(f"本輪新抓 {got} 檔，{left}/{len(batches)} 批未成功", flush=True)
+    return dict(quotes)
 
 def last_price(q, previous):
     """成交價；該瞬間無成交時沿用上一筆，再不行用最佳買價。"""
@@ -98,14 +118,19 @@ def run():
     prev_q = board.day_quotes(main.get_json, time.sleep, P)
     industry, sub = board.industries(main.get_json), board.sub_industries()
     channels = [f"{'tse' if m == '市' else 'otc'}_{c}.tw" for c, (_, _, m) in prev_q.items() if c in base[P]]
+    value = lambda ch: (lambda c: base[P][c] * prev_q[c][1])(ch.split("_")[1][:-3])
+    channels.sort(key=value, reverse=True)
     session = requests.Session()
     session.headers["User-Agent"] = "Mozilla/5.0"
     session.get(MIS + "/index.jsp", timeout=20)
-    seen = {}
+    seen, memo = {}, {}
 
     def once():
         now = datetime.now(main.TZ)
-        quotes = fetch_mis(session, channels)
+        quotes = fetch_mis(session, channels, memo)
+        if memo["got"] < min(len(channels), TOP_FETCH) * 0.5:       # 幾乎沒抓到新資料：不以舊資料冒充最新
+            print(f"{now:%H:%M} 新資料不足，本次不發布", flush=True)
+            return False
         dates = [q.get("d") for q in quotes.values()]
         fresh = dates.count(now.strftime("%Y%m%d"))
         print(f"{now:%H:%M} 取得 {len(quotes)}/{len(channels)} 檔，今日 {fresh} 檔", flush=True)
@@ -115,7 +140,7 @@ def run():
             if day.date().isoformat() <= P:      # 休市日測試：資料已是收盤版
                 print("測試成功：即時行情可連線")
                 return True
-        elif fresh < len(channels) * 0.5:
+        elif fresh < min(len(channels), TOP_FETCH) * 0.8:
             return False
         data = snapshot(base, prev_q, industry, sub, quotes, seen, day)
         data["time"] = f"{now:%H:%M}"
@@ -137,11 +162,10 @@ def run():
             ok += once()
         except Exception as e:
             print("本次更新失敗：", repr(e), flush=True)
-        if not ok and datetime.now(main.TZ) >= plan[0] + timedelta(minutes=30):
-            quotes = fetch_mis(session, channels)
-            if len(quotes) < len(channels) * 0.5:
-                print("即時行情連不上，未更新")
-                return
+        seen_today = any(q.get("d") == datetime.now(main.TZ).strftime("%Y%m%d")
+                         for q in memo.get("quotes", {}).values())
+        if (not ok and not seen_today and len(memo.get("quotes", {})) >= len(channels) * 0.3
+                and datetime.now(main.TZ) >= plan[0] + timedelta(minutes=30)):
             print("09:30 後仍無今日行情，視為臨時休市")
             last = max(k for k in base if k < P)
             data = board.build(base, prev_q, board.day_quotes(main.get_json, time.sleep, last),
