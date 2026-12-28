@@ -90,7 +90,6 @@ def build(cache, today_q, prev_q, industry, sub, closed=False):
     for k in hist:
         weeks.setdefault(week(k), []).append(k)
     weeks = [weeks[w] for w in sorted(weeks)][-20:]
-    last_week = max((k for k in days if week(k) < week(T)), default=None)
     value = lambda q, k: {c: cache[k][c] * q[c][1] for c in cache[k] if c in q}
     vp = value(base_q, B)
     rank = lambda v: {c: i + 1 for i, c in enumerate(sorted(v, key=v.get, reverse=True))}
@@ -115,12 +114,11 @@ def build(cache, today_q, prev_q, industry, sub, closed=False):
         if not (-11 < dd < 6 and -11 < dw < 10 and -10 < dh < 10):
             continue
         now, vol, mkt = cache[T][c], today_q[c][1], today_q[c][2]
-        base = cache[last_week].get(c) if last_week else None
         last = cache[P][c]
         chgp = 100 * (now / last - 1)
-        wp = 100 * (now / base - 1) if base else None
         pv = prev_q[c][1] if c in prev_q else 0
         closes = [cache[k][c] for k in days if c in cache[k]]           # 該股各交易日收盤(末筆＝目前價)
+        wp = 100 * (now / closes[-6] - 1) if len(closes) > 5 else None     # 近5個交易日
         mp = 100 * (now / closes[-21] - 1) if len(closes) > 20 else None   # 近20個交易日
         qp = 100 * (now / closes[-61] - 1) if len(closes) > 60 else None   # 近60個交易日
         rows.append(dict(
@@ -252,7 +250,7 @@ tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
 <p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br>即時排名＝最新價×成交量，在全部上市櫃股票中排名；名次比成交值排名靠前時以黃底標示。<span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；遇休市日，於前一日 14:00 起改以最新交易日為基準。
-指數卡片取自Yahoo奇摩股市；月漲幅＝近20個交易日漲幅，季漲幅＝近60個交易日漲幅；類股漲幅按市值加權（昨收×已發行股數），為自行計算值。價格未做除權息還原。
+指數卡片取自Yahoo奇摩股市；周漲幅＝近5個交易日漲幅，月漲幅＝近20個交易日漲幅，季漲幅＝近60個交易日漲幅；類股漲幅按市值加權（昨收×已發行股數），為自行計算值。價格未做除權息還原。
 資料來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣期貨交易所。非投資建議。</small></p>
 <script>
 let D=__DATA__; const REPO="__REPO__", $=id=>document.getElementById(id);
