@@ -249,7 +249,7 @@ tr.fav{background:#4a3c12}.hot{background:#b3262e;color:#fff}.vr{background:#c99
 <h1>證券焦點監控</h1>
 <div><button data-f="chgp">漲幅 &gt; 3%</button><button data-f="vol">成交量 &gt; 3000</button><button data-f="vr">昨量比 &gt; 0.5</button><input id="q" placeholder="搜尋代碼或名稱"></div>
 <div class="s"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div>
-<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br>即時排名＝最新價×成交量，在全部上市櫃股票中排名；名次比成交值排名靠前時以黃底標示。<span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。交易日的基準日為前一交易日；遇休市日，於前一日 14:00 起改以最新交易日為基準。
+<p><small>名單：基準日成交值（收盤價×成交股數）前300名，且距日上軌介於-11%～6%、距周上軌介於-11%～10%、距60日高介於-10%～10%（皆不含端點）。<br>即時排名＝最新價×成交量，在全部上市櫃股票中排名；名次比成交值排名靠前時以黃底標示。<span class="y">★</span>＝漲幅&gt;3% 且周漲幅&lt;20% 且昨量比&gt;1；點星星可標記自選（整列底色）。上軌＝20期均值＋2倍標準差；60日高不含基準日。名單以最新一個交易日收盤為基準：收盤後換成當日收盤，供下一交易日盤中固定使用；
 指數卡片取自Yahoo奇摩股市；周漲幅＝近5個交易日漲幅，月漲幅＝近20個交易日漲幅，季漲幅＝近60個交易日漲幅；類股漲幅按市值加權（昨收×已發行股數），為自行計算值。價格未做除權息還原。
 資料來源：臺灣證券交易所、證券櫃檯買賣中心、臺灣期貨交易所。非投資建議。</small></p>
 <script>
@@ -308,6 +308,8 @@ def render(cache, get_json, sleep, now, closed=None):
     if closed is None:
         closed = closed_mode(datetime.now(timezone(timedelta(hours=8))), get_json)
     days = sorted(k for k, v in cache.items() if v)
+    today = f"{datetime.now(timezone(timedelta(hours=8))):%Y-%m-%d}"
+    closed = closed or days[-1] < today      # 最新收盤早於今天 → 名單改用最新收盤
     if len({week(k) for k in days[:-1]}) < 20 or len(days) < 62:
         print("歷史資料不足20週，看板頁暫不產生")
         return

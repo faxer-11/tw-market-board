@@ -99,7 +99,8 @@ def update_cache():
 
 if __name__ == "__main__":
     cache, partial = update_cache()
-    board.render(cache, get_json, time.sleep, f"{datetime.now(TZ):%Y-%m-%d %H:%M}")
+    board.render(cache, get_json, time.sleep, f"{datetime.now(TZ):%Y-%m-%d %H:%M}",
+                 closed=True)      # 網頁一律以最新收盤定名單：收盤後即換成下一交易日用
     if not os.path.exists("site/index.html"):
         sys.exit("歷史資料還不到20週：請稍後再按一次 Run workflow")
     print("完成")

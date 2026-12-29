@@ -84,6 +84,12 @@ def snapshot(base, prev_q, industry, sub, quotes, seen, today):
             r["chgp"] = round(100 * r["chg"] / y, 2)
     return data
 
+def quick_json(url, params):
+    """指數走勢圖用：只試一次，失敗就略過，不讓整輪更新卡住。"""
+    r = requests.get(url, params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+    r.raise_for_status()
+    return r.json()
+
 def publish(data):
     """live 分支只保留最新一筆。"""
     repo, token = os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"]
@@ -102,7 +108,7 @@ def run():
     now = datetime.now(main.TZ)
     manual = os.environ.get("EVENT") == "workflow_dispatch"
     plan = slots(now)
-    test = manual and (now.weekday() > 4 or not plan[0] <= now <= plan[-1])     # 盤外手動執行＝測試一次
+    test = manual and (now.weekday() > 4 or not plan[0] - timedelta(minutes=45) <= now <= plan[-1])     # 盤外手動執行＝測試一次
     if not test and (now.weekday() > 4 or now > plan[-1] + timedelta(minutes=10)):
         print("非盤中時段，結束")
         return
@@ -122,7 +128,12 @@ def run():
     channels.sort(key=value, reverse=True)
     session = requests.Session()
     session.headers["User-Agent"] = "Mozilla/5.0"
-    session.get(MIS + "/index.jsp", timeout=20)
+    def visit():               # 取得(或更新)網站 cookie；失敗不中斷
+        try:
+            session.get(MIS + "/index.jsp", timeout=20)
+        except requests.RequestException as e:
+            print("MIS 首頁連線失敗", type(e).__name__, flush=True)
+    visit()
     seen, memo = {}, {}
 
     def once():
@@ -144,7 +155,7 @@ def run():
             return False
         data = snapshot(base, prev_q, industry, sub, quotes, seen, day)
         data["time"] = f"{now:%H:%M}"
-        data["cards"] = board.index_cards(board.get_text, main.get_json)
+        data["cards"] = board.index_cards(board.get_text, quick_json)
         publish(data)
         print("已發布", len(data["rows"]), "檔", flush=True)
         return True
@@ -155,9 +166,15 @@ def run():
         return
     past = [t for t in plan if t <= datetime.now(main.TZ)]
     pending = past[-1:] + [t for t in plan if t > datetime.now(main.TZ)]
+    # 分兩段接力(單一工作最長6小時)：PART_END 之前、PART_START 之後
+    clock = lambda t: f"{t:%H:%M}"
+    pending = [t for t in pending if os.environ.get("PART_START", "00:00") <= clock(t) < os.environ.get("PART_END", "24:00")]
     ok = 0
     for t in pending:
-        time.sleep(max(0, (t - datetime.now(main.TZ)).total_seconds()))
+        wait = (t - datetime.now(main.TZ)).total_seconds()
+        time.sleep(max(0, wait))
+        if wait > 600:
+            visit()
         try:
             ok += once()
         except Exception as e:
@@ -170,7 +187,7 @@ def run():
             last = max(k for k in base if k < P)
             data = board.build(base, prev_q, board.day_quotes(main.get_json, time.sleep, last),
                                industry, sub, closed=True)
-            data["time"], data["cards"] = "休市", board.index_cards(board.get_text, main.get_json)
+            data["time"], data["cards"] = "休市", board.index_cards(board.get_text, quick_json)
             publish(data)
             return
 
