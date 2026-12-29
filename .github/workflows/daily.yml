@@ -1,10 +1,11 @@
 name: daily-update
 on:
+  push:                        # 程式或本設定檔一更新就自動執行
+    paths: ["main.py", "board.py", ".github/workflows/daily.yml"]
   schedule:
-    - cron: "0 6 * * *"       # 台灣時間每天 14:00(隔天休市則更新名單)
-    - cron: "40 6 * * *"      # 14:40 補跑，交易所資料可能較晚公布
-    - cron: "0 8 * * 1-5"     # 台灣時間 16:00
-    - cron: "30 10 * * 1-5"   # 18:30 再跑一次補漏
+    - cron: "7,37 6-11 * * 1-5"  # 週一至週五 14:07–19:37，每30分鐘一次
+    - cron: "10 16 * * 1-5"      # 隔天 00:10 補跑
+    - cron: "10 22 * * 0-4"      # 週一至週五 06:10 補跑
   workflow_dispatch:
 permissions:
   contents: write
